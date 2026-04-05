@@ -1,0 +1,25 @@
+# Env and secrets (use env_file at runtime, never in image)
+.env
+.env.*
+!.env.example
+
+# Git
+.git
+.gitignore
+
+# Docs and examples
+README.md
+*.md
+.env.example
+
+# IDE and OS
+.idea
+.vscode
+*.swp
+.DS_Store
+Thumbs.db
+
+# Docker (avoid recursive copy)
+Dockerfile
+docker-compose.yml
+.dockerignore

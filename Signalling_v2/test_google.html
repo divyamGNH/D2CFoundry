@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Google Login Test — Signalling_v2</title>
+    <!-- Modern Google Identity Service Library -->
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+</head>
+<body style="font-family: sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; background-color: #f0f2f5;">
+
+    <div style="background-color: white; padding: 2rem; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); text-align: center;">
+        <h2>🔑 Google Login Test</h2>
+        <p style="color: #666; margin-bottom: 2rem;">Sign in to test your Go backend implementation</p>
+
+        <!-- Google Login Button -->
+        <div id="g_id_onload"
+             data-client_id="231819163519-tqkp37bb9in5gim26h0es8l42qq65ek3.apps.googleusercontent.com"
+             data-context="signin"
+             data-ux_mode="popup"
+             data-callback="handleCredentialResponse"
+             data-auto_prompt="false">
+        </div>
+
+        <div class="g_id_signin"
+             data-type="standard"
+             data-shape="rectangular"
+             data-theme="outline"
+             data-text="signin_with"
+             data-size="large"
+             data-logo_alignment="left">
+        </div>
+
+        <div id="status" style="margin-top: 2rem; padding: 1rem; border-radius: 8px; display: none; text-align: left; max-width: 400px; word-break: break-all;">
+        </div>
+    </div>
+
+    <script>
+      function handleCredentialResponse(response) {
+        console.log("ID TOKEN (from Google):", response.credential);
+        const statusDiv = document.getElementById("status");
+        statusDiv.style.display = "block";
+        statusDiv.style.backgroundColor = "#e7f3ff";
+        statusDiv.innerHTML = "<b>Step 1:</b> Got ID Token from Google. Sending to backend...";
+
+        // Calling your Go backend! 
+        // Note: Corrected URL from /auth/oauth/google to /auth/google
+        fetch("http://localhost:8080/auth/google", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            idToken: response.credential
+          })
+        })
+        .then(res => {
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          return res.json();
+        })
+        .then(data => {
+          console.log("BACKEND RESPONSE:", data);
+          statusDiv.style.backgroundColor = "#d4edda";
+          statusDiv.style.color = "#155724";
+          statusDiv.innerHTML = "<b>✅ SUCCESS!</b><br><br>Backend generated access token:<br><code style='font-size: 0.8rem;'>" + data.accessToken + "</code>";
+        })
+        .catch(err => {
+          console.error("BACKEND ERROR:", err);
+          statusDiv.style.backgroundColor = "#f8d7da";
+          statusDiv.style.color = "#721c24";
+          statusDiv.innerHTML = "<b>❌ FAILED!</b><br><br>Error: " + err.message + "<br><br>Check your Go server logs and CORS settings.";
+        });
+      }
+    </script>
+</body>
+</html>

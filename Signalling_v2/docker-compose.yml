@@ -1,0 +1,12 @@
+services:
+  signalling:
+    build: .
+    image: signalling:latest
+    container_name: signalling
+    ports:
+      - "8080:8080"
+      - "3478:3478/udp"
+      - "3479:3479/udp"
+      - "60000-60100:60000-60100/udp" # TURN relay port range
+    env_file: .env
+    restart: unless-stopped
