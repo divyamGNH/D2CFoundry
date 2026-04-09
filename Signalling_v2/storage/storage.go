@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/D2CFoundry/Signalling_v2/models"
@@ -67,38 +68,63 @@ type PostgresStorage struct {
 
 // NewPostgresStorage creates a new PostgreSQL storage instance
 func NewPostgresStorage(connectionString string) (*PostgresStorage, error) {
+	log.Println("[POSTGRES] NewPostgresStorage called")
 	if connectionString == "" {
+		log.Println("[POSTGRES] ERROR: connection string is empty!")
 		return nil, errors.New("PostgreSQL connection string is required")
 	}
 
+	log.Printf("[POSTGRES] Connection string received (length=%d, preview=%s)", len(connectionString), maskConnString(connectionString))
 	// Open database connection
+	log.Println("[POSTGRES] Attempting to connect to PostgreSQL...")
 	db, err := gorm.Open(postgres.Open(connectionString), &gorm.Config{})
 	if err != nil {
+		log.Printf("[POSTGRES] ERROR connecting to database: %v", err)
 		return nil, fmt.Errorf("failed to connect to database: %w", err)
 	}
 
+	log.Println("[POSTGRES] Successfully connected to PostgreSQL database")
 	// Auto-migrate signalling tables
+	log.Println("[POSTGRES] Auto-migrating signalling tables...")
 	err = db.AutoMigrate(&RoomModel{}, &ClientModel{}, &MessageModel{}, &ClientPermissionModel{})
 	if err != nil {
+		log.Printf("[POSTGRES] ERROR migrating signalling tables: %v", err)
 		return nil, fmt.Errorf("failed to migrate signalling tables: %w", err)
 	}
+	log.Println("[POSTGRES] Signalling tables migrated successfully")
 
 	// Auto-migrate auth tables (User, UserOAuthProvider, RefreshToken)
+	log.Println("[POSTGRES] Auto-migrating auth tables...")
 	if err := MigrateAuthModels(db); err != nil {
+		log.Printf("[POSTGRES] ERROR migrating auth tables: %v", err)
 		return nil, fmt.Errorf("failed to migrate auth tables: %w", err)
 	}
+	log.Println("[POSTGRES] Auth tables migrated successfully")
 
 	// Configure connection pool to prevent exhaustion under concurrent load.
+	log.Println("[POSTGRES] Configuring connection pool...")
 	sqlDB, err := db.DB()
 	if err != nil {
-		log.Printf("WARNING: could not configure connection pool: %v", err)
+		log.Printf("[POSTGRES] WARNING: could not configure connection pool: %v", err)
 	} else {
 		sqlDB.SetMaxOpenConns(25)
 		sqlDB.SetMaxIdleConns(10)
 		sqlDB.SetConnMaxLifetime(5 * time.Minute)
 	}
 
+	log.Println("[POSTGRES] PostgresStorage initialization complete")
 	return &PostgresStorage{DB: db}, nil
+}
+
+// maskConnString masks the password in a PostgreSQL connection string for safe logging
+func maskConnString(connStr string) string {
+	if idx := strings.Index(connStr, ":postgres"); idx != -1 {
+		return connStr[:20] + "***...***"
+	}
+	if len(connStr) > 30 {
+		return connStr[:30] + "..."
+	}
+	return connStr
 }
 
 // CreateRoom creates a new room

@@ -50,51 +50,69 @@ func NewHandlerWithSFU(hub *Hub, store storage.Storage, sfuClient *sfu.Client, j
 
 // ServeWS handles WebSocket upgrade and message routing
 func (h *Handler) ServeWS(w http.ResponseWriter, r *http.Request) {
+	log.Println("[ServeWS] CALLED: Processing WebSocket upgrade request")
 	vars := mux.Vars(r)
 	roomID := vars["roomId"]
 	clientID := vars["clientId"]
+	log.Printf("[ServeWS] roomId=%s, clientId=%s", roomID, clientID)
 
 	if roomID == "" || clientID == "" {
+		log.Println("[ServeWS] ERROR: missing roomId or clientId")
 		http.Error(w, "roomId and clientId required", http.StatusBadRequest)
 		return
 	}
 
 	// Authenticate WebSocket upgrade via ?token=<JWT> query parameter
 	if h.jwtSecret != "" {
+		log.Println("[ServeWS] Checking JWT token validation")
 		token := r.URL.Query().Get("token")
 		if token == "" {
+			log.Println("[ServeWS] ERROR: token not provided")
 			http.Error(w, `{"error":"token query parameter required"}`, http.StatusUnauthorized)
 			return
 		}
 		if _, err := auth.ValidateAccessToken(token, h.jwtSecret); err != nil {
+			log.Printf("[ServeWS] ERROR: token validation failed: %v", err)
 			http.Error(w, `{"error":"invalid or expired token"}`, http.StatusUnauthorized)
 			return
 		}
+		log.Println("[ServeWS] Token validated successfully")
+	} else {
+		log.Println("[ServeWS] No JWT secret configured, skipping token validation")
 	}
 
 	// Validate room exists
+	log.Printf("[ServeWS] Validating room exists: %s", roomID)
 	_, err := h.Storage.GetRoom(roomID)
 	if err != nil {
+		log.Printf("[ServeWS] ERROR: Room not found: %s", roomID)
 		http.Error(w, "Room not found", http.StatusNotFound)
 		return
 	}
+	log.Printf("[ServeWS] Room validated: %s", roomID)
 
 	// Validate client exists and is in the room
+	log.Printf("[ServeWS] Validating client exists: %s", clientID)
 	client, err := h.Storage.GetClient(clientID)
 	if err != nil {
+		log.Printf("[ServeWS] ERROR: Client not found: %s", clientID)
 		http.Error(w, "Client not found", http.StatusNotFound)
 		return
 	}
 	if client.RoomID != roomID {
+		log.Printf("[ServeWS] ERROR: Client %s not in room %s", clientID, roomID)
 		http.Error(w, "Client not in this room", http.StatusBadRequest)
 		return
 	}
+	log.Printf("[ServeWS] Client validated: %s in room %s", clientID, roomID)
 
+	log.Printf("[ServeWS] Attempting WebSocket upgrade for client %s", clientID)
 	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
-		log.Printf("WebSocket upgrade error: %v", err)
+		log.Printf("[ServeWS] ERROR: WebSocket upgrade failed: %v", err)
 		return
 	}
+	log.Printf("[ServeWS] WebSocket upgrade SUCCESS for client %s", clientID)
 
 	wsClient := &Client{
 		Conn:     conn,
@@ -103,16 +121,21 @@ func (h *Handler) ServeWS(w http.ResponseWriter, r *http.Request) {
 		Send:     make(chan []byte, 256),
 		Hub:      h.Hub,
 	}
+	log.Printf("[ServeWS] Created WebSocket client: %s", clientID)
 	h.Hub.Register(wsClient)
+	log.Printf("[ServeWS] Registered client in hub: %s", clientID)
 
 	go wsClient.Run()
+	log.Printf("[ServeWS] Started wsClient.Run() goroutine for: %s", clientID)
 	go h.readPump(wsClient)
+	log.Printf("[ServeWS] Started readPump goroutine for: %s", clientID)
 }
 
 // readPump reads messages from the WebSocket connection and routes them.
 // SFU message types (sfu-join, sfu-offer, sfu-answer, sfu-ice, sfu-subscribe,
 // sfu-unsubscribe) are handled locally; all other types are forwarded peer-to-peer.
 func (h *Handler) readPump(c *Client) {
+	log.Printf("[readPump] STARTED for client: %s in room: %s", c.ClientID, c.RoomID)
 	defer func() {
 		c.cleanup()
 
@@ -132,22 +155,26 @@ func (h *Handler) readPump(c *Client) {
 	})
 
 	for {
+		log.Printf("[readPump] Waiting for message from client: %s", c.ClientID)
 		_, message, err := c.Conn.ReadMessage()
 		if err != nil {
 			if websocket.IsUnexpectedCloseError(err, websocket.CloseGoingAway, websocket.CloseAbnormalClosure, websocket.CloseNormalClosure) {
-				log.Printf("WebSocket read error: %v", err)
+				log.Printf("[readPump] WebSocket connection closed for %s: %v", c.ClientID, err)
 			}
 			break
 		}
+		log.Printf("[readPump] Received message from %s: %d bytes", c.ClientID, len(message))
 
 		msg, err := ParseWSMessage(message)
 		if err != nil {
-			log.Printf("WebSocket parse error: %v", err)
+			log.Printf("[readPump] ERROR parsing message from %s: %v", c.ClientID, err)
 			continue
 		}
+		log.Printf("[readPump] Parsed message type=%s from client=%s", msg.Type, c.ClientID)
 
 		// Always overwrite the sender identity — clients cannot spoof "from".
 		msg.From = c.ClientID
+		log.Printf("[readPump] Message after sender override: from=%s to=%s type=%s", msg.From, msg.To, msg.Type)
 
 		// Route SFU message types when the SFU client is configured.
 		if h.SFUClient != nil {

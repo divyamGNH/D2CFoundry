@@ -69,13 +69,15 @@ func setupRoutes(store storage.Storage, wsHub *websocket.Hub, cfg *config.Config
 
 	// Build WS handler — enable SFU integration when SFU_URL is configured.
 	var wsHandler *websocket.Handler
+	log.Printf("[WS SETUP] Checking SFU configuration: cfg.SFUURL='%s'", cfg.SFUURL)
 	if cfg.SFUURL != "" {
+		log.Printf("[WS SETUP] SFU_URL is set to: %s", cfg.SFUURL)
 		sfuClient := sfu.NewClient(cfg.SFUURL)
 		wsHandler = websocket.NewHandlerWithSFU(wsHub, store, sfuClient, cfg.JWTSecret)
-		log.Printf("SFU integration enabled (sfuUrl=%s)", cfg.SFUURL)
+		log.Printf("[WS SETUP] SFU integration ENABLED (sfuUrl=%s)", cfg.SFUURL)
 	} else {
 		wsHandler = websocket.NewHandler(wsHub, store, cfg.JWTSecret)
-		log.Println("SFU integration disabled (set SFU_URL to enable)")
+		log.Println("[WS SETUP] SFU_URL is empty, SFU integration DISABLED (P2P relay mode)")
 	}
 
 	// WebSocket (no Methods - WebSocket upgrade, authenticated via ?token= query param)
@@ -125,10 +127,13 @@ func setupRoutes(store storage.Storage, wsHub *websocket.Hub, cfg *config.Config
 
 // initializeStorage initializes PostgreSQL storage
 func initializeStorage(cfg *config.Config) (storage.Storage, error) {
+	log.Printf("[STORAGE INIT] Checking DATABASE_URL...")
 	if cfg.DatabaseURL == "" {
+		log.Println("[STORAGE INIT] ERROR: DATABASE_URL is empty!")
 		return nil, fmt.Errorf("DATABASE_URL is required. Please set the DATABASE_URL environment variable")
 	}
 
+	log.Println("[STORAGE INIT] DATABASE_URL is set, connecting to PostgreSQL...")
 	pgStorage, err := storage.NewPostgresStorage(cfg.DatabaseURL)
 	if err != nil {
 		return nil, fmt.Errorf("failed to initialize PostgreSQL storage: %w", err)

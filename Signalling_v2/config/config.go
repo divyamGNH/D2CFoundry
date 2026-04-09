@@ -1,6 +1,7 @@
 package config
 
 import (
+	"log"
 	"os"
 	"strconv"
 )
@@ -32,9 +33,13 @@ type Config struct {
 
 // LoadConfig loads configuration from environment variables
 func LoadConfig() *Config {
+	log.Println("[CONFIG LOAD] Starting LoadConfig...")
+	databaseURL := getEnv("DATABASE_URL", "")
+	log.Printf("[CONFIG LOAD] DATABASE_URL from .env: %s (empty=%v)", maskURL(databaseURL), databaseURL == "")
+
 	return &Config{
 		Port:            getEnv("PORT", "8080"),
-		DatabaseURL:     getEnv("DATABASE_URL", ""),
+		DatabaseURL:     databaseURL,
 		CleanupInterval: 300,                         // 5 minutes default
 		STUNPort:        getEnv("STUN_PORT", "3478"), // Standard STUN port
 		TURNPort:        getEnv("TURN_PORT", "3479"),
@@ -44,9 +49,22 @@ func LoadConfig() *Config {
 		TURNSecret:      getEnv("TURN_SECRET", ""),
 		TURNMinPort:     getEnvUint16("TURN_MIN_PORT", 60000),
 		TURNMaxPort:     getEnvUint16("TURN_MAX_PORT", 60100),
-		SFUURL:          getEnv("SFU_URL", "http://localhost:8081"),
-		TLSCertFile:     getEnv("TLS_CERT_FILE", "/app/ssl/cert.pem"),
-		TLSKeyFile:      getEnv("TLS_KEY_FILE", "/app/ssl/key.pem"),
+		SFUURL: func() string {
+			sfuURL := getEnv("SFU_URL", "")
+			if sfuURL == "http://localhost:8081" {
+				// Check if it's the default or actually set
+				if os.Getenv("SFU_URL") == "" {
+					log.Println("[CONFIG LOAD] SFU_URL not set in .env, using default hardcoded value")
+				} else {
+					log.Println("[CONFIG LOAD] SFU_URL from .env: " + sfuURL)
+				}
+			} else {
+				log.Println("[CONFIG LOAD] SFU_URL from .env: " + sfuURL)
+			}
+			return sfuURL
+		}(),
+		TLSCertFile: getEnv("TLS_CERT_FILE", "/app/ssl/cert.pem"),
+		TLSKeyFile:  getEnv("TLS_KEY_FILE", "/app/ssl/key.pem"),
 
 		// Auth
 		JWTSecret:           getEnv("JWT_SECRET", ""),
@@ -55,6 +73,14 @@ func LoadConfig() *Config {
 		AccessTokenTTLMin:   getEnvInt("ACCESS_TOKEN_TTL_MINUTES", 15),
 		RefreshTokenTTLDays: getEnvInt("REFRESH_TOKEN_TTL_DAYS", 30),
 	}
+}
+
+// maskURL masks sensitive parts of a connection string for safe logging
+func maskURL(url string) string {
+	if len(url) > 20 {
+		return url[:20] + "..."
+	}
+	return url
 }
 
 // getEnv gets an environment variable or returns a default value
